@@ -1,5 +1,6 @@
 import jwt
 import os
+import re
 from datetime import datetime, timedelta, timezone
 from functools import wraps
 from database import initialise_database, create_user, get_user_by_username
@@ -9,6 +10,14 @@ from flask_limiter import Limiter
 from flask_limiter.util import get_remote_address
 
 app = Flask(__name__)
+@app.after_request
+def add_security_headers(response):
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    response.headers["X-Frame-Options"] = "DENY"
+    response.headers["Content-Security-Policy"] = "default-src 'self'"
+    response.headers["Cache-Control"] = "no-store"
+
+    return response
 limiter = Limiter(
     get_remote_address,
     app=app,
@@ -18,8 +27,21 @@ app.config["TESTING"] = False
 app.config["SECRET_KEY"] = os.environ.get("SECRET_KEY")
 if not app.config["SECRET_KEY"]:
     raise RuntimeError("SECRET_KEY environment variable is required")
+    
+def valid_username(username):
+    if not isinstance(username, str):
+        return False
 
+    if len(username) < 3 or len(username) > 30:
+        return False
 
+    return re.fullmatch(r"[a-zA-Z0-9_]+", username) is not None
+
+def valid_password(password):
+    if not isinstance(password, str):
+        return False
+
+    return 12 <= len(password) <= 128
 
 def token_required(f):
     @wraps(f)
@@ -80,7 +102,12 @@ def register():
 
     if not username or not password:
         return jsonify({"error": "Username and password required"}), 400
-
+    if not valid_username(username):
+        return jsonify({"error": "Username must be 3-30 characters and contain only letters, numbers and underscores"
+        }), 400
+    if not valid_password(password):
+        return jsonify({"error": "Password must be between 12 and 128 characters"
+        }), 400
     hashed_password = generate_password_hash(password)
 
     success = create_user(username, hashed_password)
@@ -107,7 +134,8 @@ def login():
 
     if not username or not password:
         return jsonify({"error": "Username and password required"}), 400
-
+    if not username or not password:
+        return jsonify({"error": "Username and password required"}), 400
     user = get_user_by_username(username)
 
     if user is None or not check_password_hash(user["password"], password):

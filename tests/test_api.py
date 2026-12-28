@@ -4,6 +4,7 @@ import tempfile
 import unittest
 from werkzeug.security import check_password_hash
 from app import app, limiter
+from app import app, limiter, valid_username, valid_password
 import database
 
 
@@ -164,6 +165,38 @@ class APISecurityTests(unittest.TestCase):
         )
 
         self.assertEqual(response.status_code, 429)
+
+    def test_invalid_username_rejected(self):
+        self.assertFalse(valid_username("Ja"))
+        self.assertFalse(valid_username("Jake!!!"))
+
+    def test_valid_username_accepted(self):
+        self.assertTrue(valid_username("Jake123"))
+
+    def test_password_validation(self):
+        self.assertFalse(valid_password("Short1!"))
+        self.assertTrue(valid_password("StrongPassword123!"))
+        self.assertFalse(valid_password("A" * 129))
+
+    def test_security_headers(self):
+        response = self.client.get("/")
+        self.assertEqual(
+            response.headers["X-Content-Type-Options"],
+            "nosniff"
+        )
+        self.assertEqual(
+            response.headers["X-Frame-Options"],
+            "DENY"
+        )
+        self.assertEqual(
+            response.headers["Content-Security-Policy"],
+            "default-src 'self'"
+        )
+        self.assertEqual(
+            response.headers["Cache-Control"],
+
+        "no-store"
+    )
 
 if __name__ == "__main__":
     unittest.main()
